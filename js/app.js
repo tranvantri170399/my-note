@@ -312,6 +312,58 @@
     els.pwStrengthLabel.style.color = result.color;
   }
 
+  /* ------------------------- QUẢN LÝ FOCUS Ô MẬT KHẨU ------------------------- */
+
+  /**
+   * Nhả focus khỏi mọi ô nhập (đặc biệt input[type="password"]) trước khi ẩn
+   * view/modal hoặc khi cửa sổ mất focus, nhằm tránh lỗi Chromium trên macOS PWA
+   * giữ kẹt Secure Input làm chặn bộ gõ tiếng Việt (EVKey/OpenKey).
+   */
+  function releaseSecureInputFocus(root = document) {
+    const active = document.activeElement;
+    if (
+      active &&
+      typeof active.blur === 'function' &&
+      (root === document ||
+        (root && typeof root.contains === 'function' && root.contains(active)))
+    ) {
+      active.blur();
+    }
+    if (root && typeof root.querySelectorAll === 'function') {
+      for (const input of root.querySelectorAll('input[type="password"]')) {
+        if (typeof input.blur === 'function') {
+          input.blur();
+        }
+      }
+    }
+  }
+
+  /**
+   * Chỉ tự động focus vào ô nhập khi cửa sổ đang hiển thị và thật sự đang focus,
+   * tránh việc auto-lock chạy nền gọi .focus() vào input[type="password"].
+   */
+  function focusIfWindowActive(el, delayMs = 0, selectAfter = false) {
+    if (!el || typeof el.focus !== 'function') return;
+    const attempt = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        !el.disabled &&
+        !el.closest('.hidden')
+      ) {
+        el.focus();
+        if (selectAfter && typeof el.select === 'function') {
+          el.select();
+        }
+      }
+    };
+    if (delayMs > 0) {
+      setTimeout(attempt, delayMs);
+    } else {
+      attempt();
+    }
+  }
+
   /* ------------------------- HỘP THOẠI TÙY CHỈNH ------------------------- */
 
   let dialogResolver = null;
@@ -320,6 +372,7 @@
     if (!dialogResolver) return;
     const resolve = dialogResolver;
     dialogResolver = null;
+    releaseSecureInputFocus(els.dialogModal);
     els.dialogModal.classList.add('hidden');
     els.dialogInput.value = '';
     resolve(result);
@@ -358,7 +411,7 @@
     }
 
     els.dialogModal.classList.remove('hidden');
-    setTimeout(() => (input ? els.dialogInput : els.dialogOkBtn).focus(), 40);
+    focusIfWindowActive(input ? els.dialogInput : els.dialogOkBtn, 40);
 
     return new Promise((resolve) => {
       dialogResolver = (result) => {
@@ -481,6 +534,9 @@
   }
 
   function setPatFieldsVisible(visible) {
+    if (!visible) {
+      releaseSecureInputFocus(els.patFields);
+    }
     els.patFields.classList.toggle('hidden', !visible);
     if (els.authGuide) {
       els.authGuide.classList.toggle('hidden', !visible);
@@ -501,11 +557,11 @@
       els.savedTokenBanner.classList.remove('hidden');
       setPatFieldsVisible(false);
       els.rememberPatCheckbox.checked = true;
-      setTimeout(() => els.masterPasswordInput.focus(), 50);
+      focusIfWindowActive(els.masterPasswordInput, 50);
     } else {
       els.savedTokenBanner.classList.add('hidden');
       setPatFieldsVisible(true);
-      setTimeout(() => els.patInput.focus(), 50);
+      focusIfWindowActive(els.patInput, 50);
     }
   }
 
@@ -528,7 +584,7 @@
     els.gistIdInput.value = '';
     els.savedTokenBanner.classList.add('hidden');
     setPatFieldsVisible(true);
-    setTimeout(() => els.patInput.focus(), 30);
+    focusIfWindowActive(els.patInput, 30);
     showToast('Đã xóa Token khỏi localStorage.');
   }
 
@@ -680,6 +736,9 @@
       return;
     }
 
+    // Nhả focus ô mật khẩu ngay khi gửi form (khi view vẫn đang hiển thị) để macOS nhả Secure Input
+    releaseSecureInputFocus(els.authView);
+
     state.busy = true;
     els.authSubmitBtn.disabled = true;
     els.authSubmitBtn.textContent = 'Đang kết nối GitHub Gist...';
@@ -743,6 +802,7 @@
 
       updateGistHeaderInfo();
       setSyncIndicator('ok', 'Đã đồng bộ');
+      releaseSecureInputFocus(els.authView);
       els.authView.classList.add('hidden');
       els.vaultView.classList.remove('hidden');
       renderItems();
@@ -753,8 +813,7 @@
       }
     } catch (err) {
       if (err && err.code === 'WRONG_PASSWORD') {
-        els.masterPasswordInput.focus();
-        els.masterPasswordInput.select();
+        focusIfWindowActive(els.masterPasswordInput, 0, true);
       } else {
         setPatFieldsVisible(true);
       }
@@ -861,6 +920,7 @@
     closeSettingsModal();
     closeDeleteModal();
     closeDialog(false);
+    releaseSecureInputFocus();
 
     els.vaultView.classList.add('hidden');
     els.authView.classList.remove('hidden');
@@ -1408,6 +1468,7 @@
   }
 
   function closeItemModal() {
+    releaseSecureInputFocus(els.itemModal);
     els.itemModal.classList.add('hidden');
   }
 
@@ -1451,6 +1512,7 @@
       : [nextItem, ...state.items];
 
     state.busy = true;
+    releaseSecureInputFocus(els.itemModal);
     els.saveItemBtn.disabled = true;
     els.saveItemBtn.textContent = 'Đang lưu lên Gist...';
 
@@ -1556,6 +1618,7 @@
   }
 
   function closeSettingsModal() {
+    releaseSecureInputFocus(els.settingsModal);
     els.settingsModal.classList.add('hidden');
   }
 
@@ -1676,6 +1739,7 @@
     }
 
     state.busy = true;
+    releaseSecureInputFocus(els.settingsModal);
     els.changePwSubmitBtn.disabled = true;
     els.changePwSubmitBtn.textContent = 'Đang mã hóa lại...';
 
@@ -1837,22 +1901,27 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         checkAutoLock();
+      } else {
+        releaseSecureInputFocus();
       }
     });
     window.addEventListener('focus', checkAutoLock);
+    window.addEventListener('blur', () => releaseSecureInputFocus());
+    window.addEventListener('pagehide', () => releaseSecureInputFocus());
 
     els.cancelDeleteBtn.addEventListener('click', closeDeleteModal);
     els.confirmDeleteBtn.addEventListener('click', handleConfirmDelete);
 
     // Đóng modal khi click ra nền tối
-    for (const modal of [els.itemModal, els.settingsModal, els.deleteModal]) {
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          modal.classList.add('hidden');
-          if (modal === els.deleteModal) state.pendingDeleteId = null;
-        }
-      });
-    }
+    els.itemModal.addEventListener('click', (e) => {
+      if (e.target === els.itemModal) closeItemModal();
+    });
+    els.settingsModal.addEventListener('click', (e) => {
+      if (e.target === els.settingsModal) closeSettingsModal();
+    });
+    els.deleteModal.addEventListener('click', (e) => {
+      if (e.target === els.deleteModal) closeDeleteModal();
+    });
 
     // Phím tắt Esc và /
     document.addEventListener('keydown', (e) => {

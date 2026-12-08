@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-note-vault-v4';
+const CACHE_NAME = 'my-note-vault-v5';
 const APP_SHELL = [
   './',
   './index.html',
